@@ -11,6 +11,7 @@ import org.springframework.core.ResolvableType
 import org.springframework.core.convert.ConversionService
 import org.springframework.core.convert.TypeDescriptor
 import org.springframework.jdbc.IncorrectResultSetColumnCountException
+import org.springframework.jdbc.core.BeanPropertyRowMapper
 import org.springframework.jdbc.core.DataClassRowMapper
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.support.JdbcUtils
@@ -66,19 +67,26 @@ private fun retrieveTyped(
 }
 
 /**
- * A [DataClassRowMapper] for Kotlin classes with value class constructor parameters, which the
- * Spring implementation cannot instantiate. Only the construction step is replaced: constructor
- * arguments are resolved with the inherited column matching (the lowercased parameter name, then
- * its underscored form) and the constructor is invoked through Kotlin reflection (`callBy`),
- * which handles value class boxing and, like `BeanUtils.instantiateClass`, applies Kotlin
- * default values by omitting null arguments for optional parameters. Everything else — value
- * retrieval, non-value-class argument conversion, and setter population of non-constructor
- * properties — is inherited from the Spring mapper.
+ * A [DataClassRowMapper] equivalent for Kotlin classes with value class constructor parameters,
+ * which the Spring implementation cannot instantiate. Only the construction step is replaced:
+ * constructor arguments are resolved by column matching (the lowercased parameter name, then its
+ * underscored form) and the constructor is invoked through Kotlin reflection (`callBy`), which
+ * handles value class boxing and, like `BeanUtils.instantiateClass`, applies Kotlin default values
+ * by omitting null arguments for optional parameters. Everything else — value retrieval,
+ * non-value-class argument conversion, and setter population of non-constructor properties — is
+ * inherited from the Spring mapper.
+ *
+ * This extends [BeanPropertyRowMapper] rather than [DataClassRowMapper]: since Spring Framework
+ * 7.1, `DataClassRowMapper.initialize` indexes the parameter names by the JVM constructor's
+ * parameter count, which for a value class constructor includes a synthetic
+ * `DefaultConstructorMarker` and so fails with an `ArrayIndexOutOfBoundsException`. The only
+ * `DataClassRowMapper` behavior this mapper relied on — excluding constructor parameters from
+ * setter population — is reproduced in [initialize].
  */
 internal class ValueClassPropertyRowMapper(
     kClass: KClass<*>,
     private val kotlinConversionService: ConversionService,
-) : DataClassRowMapper<Any>(
+) : BeanPropertyRowMapper<Any>(
     @Suppress("UNCHECKED_CAST")
     (kClass.java as Class<Any>),
 ) {
@@ -92,6 +100,14 @@ internal class ValueClassPropertyRowMapper(
 
     init {
         conversionService = kotlinConversionService
+    }
+
+    // Called from the superclass constructor, so it must not touch this class's own properties.
+    override fun initialize(mappedClass: Class<Any>) {
+        super.initialize(mappedClass)
+        // Like DataClassRowMapper: constructor parameters are bound through the constructor,
+        // not through setters.
+        mappedClass.kotlin.primaryConstructor?.parameters?.forEach { suppressProperty(it.name) }
     }
 
     override fun constructMappedInstance(
@@ -127,8 +143,8 @@ internal class ValueClassPropertyRowMapper(
     ): Int = try {
         rs.findColumn(lowerCaseName(name))
     } catch (@Suppress("SwallowedException") ex: SQLException) {
-        // Mirrors DataClassRowMapper: fall back to the underscored name; if that also fails,
-        // the driver's exception propagates and is translated by Spring.
+        // Mirrors DataClassRowMapper (before Spring Framework 7.1): fall back to the underscored
+        // name; if that also fails, the driver's exception propagates and is translated by Spring.
         rs.findColumn(underscoreName(name))
     }
 
