@@ -188,6 +188,15 @@ class SqlIdInjectionTest {
     }
 
     @Test
+    fun `a bound function reference passed as the block gets the call site's id`() {
+        // when
+        queryByBoundFunctionReference(client)
+
+        // then
+        assertThat(client.sqlIds).containsExactly("dev.hsbrysk.kuery.core.queryByBoundFunctionReference")
+    }
+
+    @Test
     fun `a block passed as a variable is not rewritten and resolves to NONE`() {
         // given
         val block: SqlBuilder.() -> Unit = { +"SELECT * FROM users" }
@@ -377,7 +386,7 @@ private class UserRepository(private val client: KueryBlockingClient) {
     }
 
     fun findAllAndCount() {
-        listOf(1).map { id -> client.sql { +"SELECT * FROM users WHERE user_id = $id" } }
+        val _ = listOf(1).map { id -> client.sql { +"SELECT * FROM users WHERE user_id = $id" } }
         client.sql { +"SELECT COUNT(*) FROM users" }
     }
 
@@ -470,6 +479,16 @@ private fun selectAllUsers(builder: SqlBuilder) {
 
 private fun queryByFunctionReference(client: KueryBlockingClient) {
     client.sql(::selectAllUsers)
+}
+
+private class UserQueries {
+    fun selectAll(builder: SqlBuilder) {
+        builder.add("SELECT * FROM users")
+    }
+}
+
+private fun queryByBoundFunctionReference(client: KueryBlockingClient) {
+    client.sql(UserQueries()::selectAll)
 }
 
 private class OverloadedRepository(private val client: KueryBlockingClient) {

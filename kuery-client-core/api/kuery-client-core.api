@@ -1,6 +1,21 @@
 public abstract interface class dev/hsbrysk/kuery/core/CloseableSequence : java/lang/AutoCloseable, kotlin/sequences/Sequence {
 }
 
+public final class dev/hsbrysk/kuery/core/DefaultSqlBuilder : dev/hsbrysk/kuery/core/SqlBuilder {
+	public static final field Companion Ldev/hsbrysk/kuery/core/DefaultSqlBuilder$Companion;
+	public fun <init> ()V
+	public fun add (Ljava/lang/String;)V
+	public fun addUnsafe (Ljava/lang/String;)V
+	public fun bind (Ljava/lang/Object;)Ljava/lang/String;
+	public final fun build ()Ldev/hsbrysk/kuery/core/Sql;
+	public final fun interpolate (Ljava/util/List;Ljava/util/List;)Ljava/lang/String;
+	public fun unaryPlus (Ljava/lang/String;)V
+}
+
+public final class dev/hsbrysk/kuery/core/DefaultSqlBuilder$Companion {
+	public final fun injectByPlugin ()Ljava/lang/Void;
+}
+
 public abstract interface annotation class dev/hsbrysk/kuery/core/DelicateKueryClientApi : java/lang/annotation/Annotation {
 }
 

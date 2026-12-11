@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.compiler.plugin.ExperimentalCompilerApi
 import org.jetbrains.kotlin.config.AnalysisFlags
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
+import org.jetbrains.kotlin.config.MessageCollectorAccess
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrarAdapter
 
 @ExperimentalCompilerApi
@@ -35,6 +36,11 @@ class KueryClientCompilerPluginRegistrar : CompilerPluginRegistrar() {
             ?.getFlag(AnalysisFlags.warningLevels)
             ?.keys
             .orEmpty()
+
+        // Kotlin 2.5 discourages direct message collector access in favour of
+        // CompilerConfiguration.report, which requires a sourceless diagnostic factory. The IR
+        // extension only emits a single plain warning, so keep the collector for now.
+        @OptIn(MessageCollectorAccess::class)
         val messageCollector = configuration.get(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY, MessageCollector.NONE)
         FirExtensionRegistrarAdapter.registerExtension(
             KueryClientFirExtensionRegistrar(autoTrimIndent, sqlSyntaxCheck, strict, userConfiguredWarningLevels),

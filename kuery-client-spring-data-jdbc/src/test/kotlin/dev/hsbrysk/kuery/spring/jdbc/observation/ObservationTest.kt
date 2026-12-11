@@ -31,14 +31,14 @@ class ObservationTest : ObservationContract() {
     @Test
     fun `sequenceMap does not record an observation`() {
         val blockingClient = h2.blockingClient(observationRegistry = registry)
-        UserRepository(blockingClient).sequenceMap().toList()
+        val _ = UserRepository(blockingClient).sequenceMap().toList()
         TestObservationRegistryAssert.assertThat(registry).doesNotHaveAnyObservation()
     }
 
     @Test
     fun `sequence does not record an observation`() {
         val blockingClient = h2.blockingClient(observationRegistry = registry)
-        UserRepository(blockingClient).sequence().toList()
+        val _ = UserRepository(blockingClient).sequence().toList()
         TestObservationRegistryAssert.assertThat(registry).doesNotHaveAnyObservation()
     }
 

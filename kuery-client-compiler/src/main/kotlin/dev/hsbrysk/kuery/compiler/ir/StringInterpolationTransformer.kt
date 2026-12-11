@@ -197,7 +197,10 @@ class StringInterpolationTransformer(
     ): IrExpression {
         val vararg = irVararg(type, values)
         val ref = pluginContext.listOfRef()
-        return irCall(ref).apply {
+        // Substitute listOf's <T>: left unset, the call's type would still reference the callee's
+        // own type parameter, which -Xverify-ir rejects since Kotlin 2.5.
+        return irCall(ref, pluginContext.irBuiltIns.listClass.typeWith(type)).apply {
+            typeArguments[0] = type
             val listOfParam = ref.owner.parameters.first { it.kind == IrParameterKind.Regular }
             arguments[listOfParam] = vararg
         }

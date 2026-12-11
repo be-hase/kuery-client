@@ -387,6 +387,6 @@ class PublishedPluginFunctionalTest {
     companion object {
         // Keep in sync with the declared minimum in docs/compatibility.md and
         // docs/getting-started.md.
-        private const val MINIMUM_SUPPORTED_GRADLE_VERSION = "8.4"
+        private const val MINIMUM_SUPPORTED_GRADLE_VERSION = "8.14"
     }
 }

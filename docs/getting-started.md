@@ -10,7 +10,7 @@ application, clone the repository and follow the [runnable Examples](/examples).
 ## Requirements
 
 - Java 17 or later
-- Gradle 8.4 or later
+- Gradle 8.14 or later
 - An existing Kotlin/JVM Spring project
 - A Kotlin, Spring Boot, and Spring Data version compatible with the Kuery Client release; see
   [Compatibility](/compatibility)

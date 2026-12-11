@@ -3,6 +3,10 @@ package dev.hsbrysk.kuery.core
 import dev.hsbrysk.kuery.core.internal.DefaultNamedSqlParameter
 import dev.hsbrysk.kuery.core.internal.DefaultSql
 
+// @PublishedApi: the compiler plugin emits a cast to this class and a call to [interpolate] into
+// user code (see [interpolate]), so it is part of the published ABI. The annotation also keeps
+// that generated IR valid under the IR visibility verification (-Xverify-ir) of Kotlin 2.5+.
+@PublishedApi
 internal class DefaultSqlBuilder : SqlBuilder {
     private val body = StringBuilder()
     private val parameters = mutableListOf<NamedSqlParameter>()

@@ -43,8 +43,10 @@ Kuery Client is built with a Java 17 toolchain, so Java 17 or later is required 
 
 ## Gradle version
 
-The Gradle plugin supports **Gradle 8.4 or later** — the first version where the Kotlin DSL property
-assignment syntax used throughout this documentation (e.g. `autoTrimIndent = true`) is enabled by default.
+The Gradle plugin supports **Gradle 8.14 or later** — the minimum Gradle version required by the Kotlin
+Gradle plugin 2.5, which the compiler plugin's Kotlin version requires your project to use. (Before the move
+to Kotlin 2.5 the minimum was Gradle 8.4, the first version where the Kotlin DSL property assignment syntax
+used throughout this documentation, e.g. `autoTrimIndent = true`, is enabled by default.)
 The minimum version is exercised in CI by running the published plugin against it, so it only changes
 deliberately and will be noted here when it does.
 
