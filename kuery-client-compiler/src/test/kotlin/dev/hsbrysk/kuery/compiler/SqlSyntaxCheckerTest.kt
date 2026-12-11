@@ -718,7 +718,8 @@ class SqlSyntaxCheckerTest {
         )
 
         // then
-        assertThat(result.messages).contains("Encountered unexpected token")
+        assertThat(result.messages).contains("Encountered")
+        assertThat(result.messages).contains("\"SELCT\"")
         assertThat(result.messages).doesNotContain("net.sf.jsqlparser")
     }
 
