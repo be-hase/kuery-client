@@ -23,7 +23,7 @@ compile **error** when `strict` is enabled — see
 ```kotlin
 kueryClient.sql {
     +"SELECT *"
-    +"FORM users"          // KUERY_SQL_SYNTAX: Encountered unexpected token: "users" ...
+    +"FORM users"          // KUERY_SQL_SYNTAX: Encountered: <S_IDENTIFIER> / "users" ...
     +"WHERE user_id = $userId"
 }
 ```
