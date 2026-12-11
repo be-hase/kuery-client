@@ -16,3 +16,15 @@ dependencies {
     testImplementation(libs.kotlin.compile.testing)
     testImplementation(projects.kueryClientCore)
 }
+
+kover {
+    currentProject {
+        instrumentation {
+            // The tests run the Kotlin compiler in-process (kotlin-compile-testing). Instrumenting
+            // it adds a synthetic coverage field to classes such as KtNodeTypes, which Kotlin 2.5's
+            // PsiTokenUtils reflects over expecting only IElementType fields, so every compilation
+            // fails with an INTERNAL_ERROR. Only this module's own classes need coverage anyway.
+            excludedClasses.add("org.jetbrains.kotlin.*")
+        }
+    }
+}

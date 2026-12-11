@@ -21,7 +21,7 @@ class StreamCloseableSequenceTest {
         sequence.close()
 
         // when & then
-        assertFailure { sequence.iterator() }
+        assertFailure { val _ = sequence.iterator() }
             .isInstanceOf(IllegalStateException::class)
             .hasMessage("This sequence is already closed.")
     }
@@ -64,7 +64,7 @@ class StreamCloseableSequenceTest {
         assertThat(iterator.next()).isEqualTo("a")
         assertThat(iterator.hasNext()).isFalse()
 
-        assertFailure { iterator.next() }.isInstanceOf(NoSuchElementException::class)
+        assertFailure { val _ = iterator.next() }.isInstanceOf(NoSuchElementException::class)
     }
 
     @Test

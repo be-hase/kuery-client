@@ -73,7 +73,7 @@ class SequenceResourceManagementTest {
     @Test
     fun `sequence releases the connection when row mapping fails`() {
         assertFailure {
-            kueryClient.sql { +"SELECT username FROM users" }.sequence<Int>().toList()
+            val _ = kueryClient.sql { +"SELECT username FROM users" }.sequence<Int>().toList()
         }
         assertAllTrackedConnectionsClosed()
     }
@@ -96,10 +96,10 @@ class SequenceResourceManagementTest {
         val seq = kueryClient.sql { +"SELECT * FROM users" }.sequence<User>()
 
         // when
-        seq.toList()
+        val _ = seq.toList()
 
         // then
-        assertFailure { seq.toList() }.isInstanceOf(IllegalStateException::class)
+        assertFailure { val _ = seq.toList() }.isInstanceOf(IllegalStateException::class)
     }
 
     private fun assertAllTrackedConnectionsClosed() {

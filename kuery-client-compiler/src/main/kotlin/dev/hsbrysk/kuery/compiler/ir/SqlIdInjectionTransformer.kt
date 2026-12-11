@@ -18,6 +18,7 @@ import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
+import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.util.parentClassOrNull
 
@@ -146,8 +147,24 @@ class SqlIdInjectionTransformer(
             return arguments[blockParameter.indexInParameters]
         }
 
-        private fun IrExpression?.isBlockLiteral(): Boolean =
-            this is IrFunctionExpression || this is IrFunctionReference
+        private fun IrExpression?.isBlockLiteral(): Boolean = when (this) {
+            is IrFunctionExpression, is IrFunctionReference -> true
+            // Kotlin 2.5+ represents callable references as IrRichFunctionReference by the time IR
+            // generation extensions run.
+            is IrRichFunctionReference -> isPlainReference()
+            else -> false
+        }
+
+        // A reference that needs no adaptation, i.e. what used to be a plain IrFunctionReference.
+        // Adapted references (default arguments, Unit / suspend / vararg conversion) were wrapped in
+        // an adapter block before Kotlin 2.5 and so never received an id; keep it that way.
+        private fun IrRichFunctionReference.isPlainReference(): Boolean {
+            if (hasUnitConversion || hasSuspendConversion || hasVarargConversion) return false
+            val target = reflectionTargetSymbol?.owner ?: return false
+            // invokeFunction takes the bound values first, then the functional type's parameters;
+            // a target with more parameters than that relies on default arguments.
+            return target.parameters.size == invokeFunction.parameters.size
+        }
 
         // Identify the call by the resolved declaration's origin. The receiver's static type may
         // be a subtype (a decorator or an application-defined `interface MyClient : KueryClient`),
