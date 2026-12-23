@@ -16,47 +16,67 @@ import org.springframework.data.convert.ReadingConverter
 import org.springframework.jdbc.core.simple.JdbcClient
 import java.util.concurrent.TimeUnit
 
+/*
+Run settings (fork = 1, 1 warmup + 2 measurement iterations of 2s) come from conventions.jmh, so
+Cnt = 2 and there is no error interval; the scores below are a single directional measurement.
+
+Asking the driver for the converted type first (one SQLException per converted column):
+Benchmark                                                     Mode  Cnt      Score   Error  Units
+ConvertedColumnFetchBenchmark.convertedColumns                avgt    2  11604.169          us/op
+ConvertedColumnFetchBenchmark.convertedColumnsWithValueClass  avgt    2  11647.764          us/op
+ConvertedColumnFetchBenchmark.stringColumns                   avgt    2    752.104          us/op
+
+Reading the raw value first (current):
+Benchmark                                                     Mode  Cnt     Score   Error  Units
+ConvertedColumnFetchBenchmark.convertedColumns                avgt    2  1032.908          us/op
+ConvertedColumnFetchBenchmark.convertedColumnsWithValueClass  avgt    2   843.787          us/op
+ConvertedColumnFetchBenchmark.stringColumns                   avgt    2   804.875          us/op
+ */
+
 /**
  * End-to-end fetch of 1000 rows with four VARCHAR columns from in-memory H2. [stringColumns] is the
  * reference; the others map the same columns to a type that only a reading converter can produce.
+ *
+ * Property names are single words on purpose: the value class mapper looks up a multi-word name in
+ * its lowercased form before the underscored one, and the failed lookup would dominate the score.
  */
 @OptIn(DelicateKueryClientApi::class)
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 open class ConvertedColumnFetchBenchmark {
-    data class Text(val value: String)
+    data class ContactPoint(val value: String)
 
     @JvmInline
-    value class Id(val value: Long)
+    value class ContactId(val value: Long)
 
-    data class StringRow(
+    data class StringContact(
         val id: Long,
-        val a: String,
-        val b: String,
-        val c: String,
-        val d: String,
+        val email: String,
+        val phone: String,
+        val fax: String,
+        val website: String,
     )
 
-    data class ConvertedRow(
+    data class ConvertedContact(
         val id: Long,
-        val a: Text,
-        val b: Text,
-        val c: Text,
-        val d: Text,
+        val email: ContactPoint,
+        val phone: ContactPoint,
+        val fax: ContactPoint,
+        val website: ContactPoint,
     )
 
-    data class ValueClassIdConvertedRow(
-        val id: Id,
-        val a: Text,
-        val b: Text,
-        val c: Text,
-        val d: Text,
+    data class ValueClassIdContact(
+        val id: ContactId,
+        val email: ContactPoint,
+        val phone: ContactPoint,
+        val fax: ContactPoint,
+        val website: ContactPoint,
     )
 
     @ReadingConverter
-    class StringToTextConverter : Converter<String, Text> {
-        override fun convert(source: String): Text = Text(source)
+    class StringToContactPointConverter : Converter<String, ContactPoint> {
+        override fun convert(source: String): ContactPoint = ContactPoint(source)
     }
 
     private lateinit var kueryClient: KueryBlockingClient
@@ -68,28 +88,38 @@ open class ConvertedColumnFetchBenchmark {
             user = "sa"
         }
         val jdbcClient = JdbcClient.create(dataSource)
-        jdbcClient.sql("DROP TABLE IF EXISTS records").update()
+        jdbcClient.sql("DROP TABLE IF EXISTS contacts").update()
         jdbcClient.sql(
-            "CREATE TABLE records (id BIGINT PRIMARY KEY, a VARCHAR(64), b VARCHAR(64), c VARCHAR(64), d VARCHAR(64))",
+            """
+            CREATE TABLE contacts (
+                id BIGINT PRIMARY KEY,
+                email VARCHAR(64) NOT NULL,
+                phone VARCHAR(64) NOT NULL,
+                fax VARCHAR(64) NOT NULL,
+                website VARCHAR(64) NOT NULL
+            )
+            """.trimIndent(),
         ).update()
-        val values = (1..1000).joinToString(", ") { "($it, 'a$it', 'b$it', 'c$it', 'd$it')" }
-        jdbcClient.sql("INSERT INTO records VALUES $values").update()
+        val values = (1..1000).joinToString(", ") {
+            "($it, 'user$it@example.com', 'phone$it', 'fax$it', 'website$it')"
+        }
+        jdbcClient.sql("INSERT INTO contacts VALUES $values").update()
         kueryClient = SpringJdbcKueryClient.builder()
             .dataSource(dataSource)
-            .converters(listOf(StringToTextConverter()))
+            .converters(listOf(StringToContactPointConverter()))
             .build()
     }
 
     @Benchmark
-    fun stringColumns(): List<StringRow> = kueryClient.sql { addUnsafe(SQL) }.list()
+    fun stringColumns(): List<StringContact> = kueryClient.sql { addUnsafe(SQL) }.list()
 
     @Benchmark
-    fun convertedColumns(): List<ConvertedRow> = kueryClient.sql { addUnsafe(SQL) }.list()
+    fun convertedColumns(): List<ConvertedContact> = kueryClient.sql { addUnsafe(SQL) }.list()
 
     @Benchmark
-    fun convertedColumnsWithValueClass(): List<ValueClassIdConvertedRow> = kueryClient.sql { addUnsafe(SQL) }.list()
+    fun convertedColumnsWithValueClass(): List<ValueClassIdContact> = kueryClient.sql { addUnsafe(SQL) }.list()
 
     companion object {
-        private const val SQL = "SELECT id, a, b, c, d FROM records"
+        private const val SQL = "SELECT id, email, phone, fax, website FROM contacts"
     }
 }
