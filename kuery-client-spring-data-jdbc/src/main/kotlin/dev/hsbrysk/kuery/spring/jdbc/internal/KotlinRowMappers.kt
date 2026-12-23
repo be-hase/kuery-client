@@ -115,8 +115,10 @@ internal class ValueClassPropertyRowMapper(
         tc: TypeConverter,
     ): Any {
         val args = LinkedHashMap<KParameter, Any?>()
+        val metaData = rs.metaData
+        val columnLabels = (1..metaData.columnCount).map { JdbcUtils.lookupColumnName(metaData, it) }
         for (parameter in parameters) {
-            val index = findColumnIndex(rs, parameter.name)
+            val index = findColumnIndex(rs, columnLabels, parameter)
             // Value class columns are retrieved raw (no type hint) so a reading converter keyed on
             // the column's own type wins over the driver coercing the value to the underlying type;
             // the boxing path converts the raw value to the underlying via the ConversionService.
@@ -137,19 +139,27 @@ internal class ValueClassPropertyRowMapper(
         return callConstructor { constructor.callBy(args) }
     }
 
+    // Matches the labels instead of probing with ResultSet.findColumn, which throws an SQLException
+    // for every name that does not exist.
     private fun findColumnIndex(
         rs: ResultSet,
-        name: String,
-    ): Int = try {
-        rs.findColumn(lowerCaseName(name))
-    } catch (@Suppress("SwallowedException") ex: SQLException) {
-        // Mirrors DataClassRowMapper (before Spring Framework 7.1): fall back to the underscored
-        // name; if that also fails, the driver's exception propagates and is translated by Spring.
-        rs.findColumn(underscoreName(name))
+        columnLabels: List<String>,
+        parameter: ConstructorParameter,
+    ): Int {
+        for (name in listOf(parameter.lowerCasedName, parameter.underscoredName)) {
+            val position = columnLabels.indexOfFirst { it.equals(name, ignoreCase = true) }
+            if (position >= 0) {
+                return position + 1
+            }
+        }
+        // No label matches: let the driver throw its own exception, which Spring translates.
+        return rs.findColumn(parameter.underscoredName)
     }
 
     private inner class ConstructorParameter(val parameter: KParameter) {
-        val name = checkNotNull(parameter.name)
+        private val name = checkNotNull(parameter.name)
+        val lowerCasedName: String = lowerCaseName(name)
+        val underscoredName: String = underscoreName(name)
         private val target = parameter.type.classifier as? KClass<*>
         private val valueClassConverter =
             if (target?.isValue == true) ValueClassColumnConverter(target, kotlinConversionService) else null

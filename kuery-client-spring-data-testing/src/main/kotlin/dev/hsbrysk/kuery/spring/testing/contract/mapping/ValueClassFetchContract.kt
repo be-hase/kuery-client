@@ -462,6 +462,22 @@ abstract class ValueClassFetchContract : ConverterContractBase() {
     }
 
     @Test
+    fun `column matching the lowercased property name wins over the snake_case column`() = runTest {
+        val record: AliasedRecord = kueryClient.sql {
+            +"SELECT 'snake' AS user_name, 'direct' AS username"
+        }.single()
+        assertThat(record).isEqualTo(AliasedRecord(UserName("direct")))
+    }
+
+    @Test
+    fun `first column wins when a value class property matches duplicate labels`() = runTest {
+        val record: AliasedRecord = kueryClient.sql {
+            +"SELECT 'first' AS user_name, 'second' AS user_name"
+        }.single()
+        assertThat(record).isEqualTo(AliasedRecord(UserName("first")))
+    }
+
+    @Test
     fun `default value applies when the column for a defaulted parameter is SQL NULL`() = runTest {
         // Mirrors Spring's DataClassRowMapper (BeanUtils.instantiateClass omits null arguments
         // for optional parameters, so Kotlin default values apply).
