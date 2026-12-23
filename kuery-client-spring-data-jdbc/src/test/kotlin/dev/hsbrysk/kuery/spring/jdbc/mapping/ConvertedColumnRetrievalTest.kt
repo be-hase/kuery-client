@@ -5,6 +5,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import dev.hsbrysk.kuery.core.KueryBlockingClient
+import dev.hsbrysk.kuery.core.list
 import dev.hsbrysk.kuery.core.single
 import dev.hsbrysk.kuery.spring.jdbc.H2TestDatabase
 import dev.hsbrysk.kuery.spring.jdbc.SpringJdbcKueryClient
@@ -16,7 +17,10 @@ import java.lang.reflect.Proxy
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import javax.sql.DataSource
 
 /**
@@ -51,6 +55,13 @@ class ConvertedColumnRetrievalTest {
     data class NullableRecord(val text: Text?)
 
     data class TemporalRecord(val at: LocalDateTime)
+
+    data class InstantRecord(val at: Instant)
+
+    @JvmInline
+    value class OccurredAt(val value: Instant)
+
+    data class RecordWithNestedInstant(val at: OccurredAt)
 
     @ReadingConverter
     class StringToTextConverter : Converter<String, Text> {
@@ -133,6 +144,48 @@ class ConvertedColumnRetrievalTest {
         assertThat(requestedTypes).containsExactly(LocalDateTime::class.java)
     }
 
+    @Test
+    fun `Instant parameter is not requested from the driver by type`() {
+        // when
+        val record: InstantRecord = kueryClient.sql { +"SELECT TIMESTAMP '2026-01-02 03:04:05.123456' AS at" }.single()
+
+        // then
+        assertThat(record).isEqualTo(InstantRecord(EXPECTED_INSTANT))
+        assertThat(requestedTypes).isEmpty()
+    }
+
+    @Test
+    fun `scalar Instant is not requested from the driver by type`() {
+        // when
+        val instants: List<Instant> = kueryClient.sql { +"SELECT TIMESTAMP '2026-01-02 03:04:05.123456' AS at" }.list()
+
+        // then
+        assertThat(instants).containsExactly(EXPECTED_INSTANT)
+        assertThat(requestedTypes).isEmpty()
+    }
+
+    @Test
+    fun `value class wrapping an Instant is not requested from the driver by type`() {
+        // when
+        val record: RecordWithNestedInstant =
+            kueryClient.sql { +"SELECT TIMESTAMP '2026-01-02 03:04:05.123456' AS at" }.single()
+
+        // then
+        assertThat(record).isEqualTo(RecordWithNestedInstant(OccurredAt(EXPECTED_INSTANT)))
+        assertThat(requestedTypes).isEmpty()
+    }
+
+    @Test
+    fun `Instant in a DATE column is still requested from the driver`() {
+        // when
+        val record: InstantRecord = kueryClient.sql { +"SELECT DATE '2026-01-02' AS at" }.single()
+
+        // then
+        val startOfDay = LocalDate.of(2026, 1, 2).atStartOfDay(ZoneId.systemDefault()).toInstant()
+        assertThat(record).isEqualTo(InstantRecord(startOfDay))
+        assertThat(requestedTypes).containsExactly(Instant::class.java)
+    }
+
     private fun recording(dataSource: DataSource): DataSource = proxy<DataSource>(dataSource) { connection ->
         if (connection !is Connection) return@proxy connection
         proxy<Connection>(connection) { statement ->
@@ -156,4 +209,9 @@ class ConvertedColumnRetrievalTest {
             throw ex.targetException
         }
     } as T
+
+    companion object {
+        private val EXPECTED_INSTANT =
+            LocalDateTime.of(2026, 1, 2, 3, 4, 5, 123_456_000).atZone(ZoneId.systemDefault()).toInstant()
+    }
 }

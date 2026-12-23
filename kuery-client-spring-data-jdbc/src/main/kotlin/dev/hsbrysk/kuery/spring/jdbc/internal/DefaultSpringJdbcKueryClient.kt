@@ -23,7 +23,6 @@ import org.springframework.dao.support.DataAccessUtils
 import org.springframework.data.jdbc.core.convert.JdbcCustomConversions
 import org.springframework.jdbc.core.ColumnMapRowMapper
 import org.springframework.jdbc.core.RowMapper
-import org.springframework.jdbc.core.SingleColumnRowMapper
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.core.simple.JdbcClient.MappedQuerySpec
 import org.springframework.jdbc.core.simple.JdbcClient.StatementSpec
@@ -218,9 +217,8 @@ internal class DefaultSpringJdbcKueryClient(
                     // for those cases and leave everything else on the Spring mapper.
                     returnType.isValue -> ValueClassScalarRowMapper(returnType, cs)
                     // Align with Spring Data JDBC's [DefaultJdbcClient] behavior
-                    BeanUtils.isSimpleProperty(returnType.java) -> SingleColumnRowMapper(returnType.java).apply {
-                        setConversionService(cs)
-                    }
+                    BeanUtils.isSimpleProperty(returnType.java) ->
+                        ConvertingSingleColumnRowMapper(returnType.java, cs)
                     hasValueClassConstructorParameters(returnType) -> ValueClassPropertyRowMapper(returnType, cs)
                     else -> ConvertingDataClassRowMapper(returnType.java, cs)
                 }
