@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.BeanPropertyRowMapper
 import org.springframework.jdbc.core.DataClassRowMapper
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.support.JdbcUtils
+import java.beans.PropertyDescriptor
 import java.sql.ResultSet
 import java.sql.SQLException
 import kotlin.reflect.KClass
@@ -31,7 +32,7 @@ import kotlin.reflect.jvm.javaType
  */
 internal class ValueClassScalarRowMapper(
     kClass: KClass<*>,
-    conversionService: ConversionService,
+    private val conversionService: ConversionService,
 ) : RowMapper<Any?> {
     private val converter = ValueClassColumnConverter(kClass, conversionService)
 
@@ -45,7 +46,7 @@ internal class ValueClassScalarRowMapper(
             throw IncorrectResultSetColumnCountException(1, columnCount)
         }
         val raw = JdbcUtils.getResultSetValue(rs, FIRST_COLUMN)
-        return converter.convert(raw) { type -> retrieveTyped(rs, FIRST_COLUMN, type, raw) }
+        return converter.convert(raw) { type -> retrieveTyped(rs, FIRST_COLUMN, type, raw, conversionService) }
     }
 
     companion object {
@@ -60,10 +61,70 @@ private fun retrieveTyped(
     index: Int,
     type: Class<*>,
     raw: Any?,
+    conversionService: ConversionService,
 ): Any? = try {
-    JdbcUtils.getResultSetValue(rs, index, type)
+    getColumnValuePreferringConversion(rs, index, type, conversionService) {
+        JdbcUtils.getResultSetValue(rs, index, type)
+    }
 } catch (@Suppress("SwallowedException") ex: SQLException) {
     raw
+}
+
+/**
+ * Reads a column without a type hint when the [ConversionService] can produce [type] from the raw
+ * value, and through [retrieveTyped] otherwise.
+ *
+ * `JdbcUtils.getResultSetValue(rs, index, type)` calls `ResultSet.getObject(int, Class)` for types
+ * it has no dedicated getter for. Drivers reject application classes and collections with an
+ * SQLException, which `JdbcUtils` swallows before reading the raw value, so every such column of
+ * every row would pay for an exception. Other JDK types (java.time etc.) stay with the driver,
+ * whose native conversion can differ from the ConversionService's, and enums stay with
+ * `JdbcUtils`, which reads them without a typed `getObject`.
+ */
+private inline fun getColumnValuePreferringConversion(
+    rs: ResultSet,
+    index: Int,
+    type: Class<*>,
+    conversionService: ConversionService,
+    retrieveTyped: () -> Any?,
+): Any? {
+    if (!isUnknownToDrivers(type)) {
+        return retrieveTyped()
+    }
+    val raw = JdbcUtils.getResultSetValue(rs, index)
+    val usable = raw == null || type.isInstance(raw) || conversionService.canConvert(raw.javaClass, type)
+    return if (usable) raw else retrieveTyped()
+}
+
+private fun isUnknownToDrivers(type: Class<*>): Boolean = when {
+    type.isEnum -> false
+    type.packageName.startsWith("java.") ->
+        Collection::class.java.isAssignableFrom(type) || Map::class.java.isAssignableFrom(type)
+    else -> true
+}
+
+/** A [DataClassRowMapper] that does not ask the driver for types only a converter can produce. */
+internal class ConvertingDataClassRowMapper<T : Any>(
+    mappedClass: Class<T>,
+    private val columnConversionService: ConversionService,
+) : DataClassRowMapper<T>(mappedClass) {
+    init {
+        conversionService = columnConversionService
+    }
+
+    override fun getColumnValue(
+        rs: ResultSet,
+        index: Int,
+        pd: PropertyDescriptor,
+    ): Any? = getColumnValue(rs, index, pd.propertyType)
+
+    override fun getColumnValue(
+        rs: ResultSet,
+        index: Int,
+        paramType: Class<*>,
+    ): Any? = getColumnValuePreferringConversion(rs, index, paramType, columnConversionService) {
+        super.getColumnValue(rs, index, paramType)
+    }
 }
 
 /**
@@ -126,7 +187,9 @@ internal class ValueClassPropertyRowMapper(
             } else {
                 getColumnValue(rs, index, parameter.retrievalType)
             }
-            val converted = parameter.convert(raw, tc) { type -> retrieveTyped(rs, index, type, raw) }
+            val converted = parameter.convert(raw, tc) { type ->
+                retrieveTyped(rs, index, type, raw, kotlinConversionService)
+            }
             // Omit null arguments for optional parameters so Kotlin default values apply,
             // mirroring BeanUtils.instantiateClass.
             if (converted == null && parameter.parameter.isOptional) {
@@ -135,6 +198,20 @@ internal class ValueClassPropertyRowMapper(
             args[parameter.parameter] = converted
         }
         return callConstructor { constructor.callBy(args) }
+    }
+
+    override fun getColumnValue(
+        rs: ResultSet,
+        index: Int,
+        pd: PropertyDescriptor,
+    ): Any? = getColumnValue(rs, index, pd.propertyType)
+
+    override fun getColumnValue(
+        rs: ResultSet,
+        index: Int,
+        paramType: Class<*>,
+    ): Any? = getColumnValuePreferringConversion(rs, index, paramType, kotlinConversionService) {
+        super.getColumnValue(rs, index, paramType)
     }
 
     private fun findColumnIndex(
