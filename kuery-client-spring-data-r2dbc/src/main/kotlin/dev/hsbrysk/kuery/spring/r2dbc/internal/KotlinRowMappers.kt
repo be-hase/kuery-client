@@ -91,9 +91,9 @@ internal open class RejectionAwareDataClassRowMapper<T : Any>(
  * arguments are resolved with the inherited column matching (the lowercased parameter name, then
  * its underscored form) and the constructor is invoked through Kotlin reflection (`callBy`),
  * which handles value class boxing and, like `BeanUtils.instantiateClass`, applies Kotlin
- * default values by omitting null arguments for optional parameters. Everything else — value
- * retrieval, non-value-class argument conversion, and setter population of non-constructor
- * properties — is inherited from the Spring mapper.
+ * default values by omitting null arguments for optional parameters. Value retrieval is inherited
+ * from [RejectionAwareDataClassRowMapper]. Everything else — non-value-class argument conversion and
+ * setter population of non-constructor properties — is inherited from the Spring mapper.
  */
 internal class ValueClassPropertyRowMapper(
     kClass: KClass<*>,
