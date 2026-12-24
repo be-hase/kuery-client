@@ -2,7 +2,6 @@ package dev.hsbrysk.kuery.spring.r2dbc.internal
 
 import dev.hsbrysk.kuery.core.KueryClient
 import dev.hsbrysk.kuery.core.KueryClientInternalApi
-import dev.hsbrysk.kuery.core.NamedSqlParameter
 import dev.hsbrysk.kuery.core.Sql
 import dev.hsbrysk.kuery.core.SqlBuilder
 import dev.hsbrysk.kuery.core.internal.SqlIds.id
@@ -16,6 +15,7 @@ import dev.hsbrysk.kuery.spring.r2dbc.SpringR2dbcKueryClient
 import io.micrometer.observation.Observation
 import io.micrometer.observation.ObservationRegistry
 import io.micrometer.observation.contextpropagation.ObservationThreadLocalAccessor
+import io.r2dbc.spi.Parameters
 import io.r2dbc.spi.Readable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -63,33 +63,20 @@ internal class DefaultSpringR2dbcKueryClient(
         return sql(sqlId, block)
     }
 
-    private fun DatabaseClient.sql(sql: Sql): GenericExecuteSpec = sql.parameters.fold(this.sql(sql.body)) {
-            acc,
-            parameter,
-        ->
-        if (parameter.value != null) {
-            acc.bind(parameter)
-        } else {
-            acc.bindNull(parameter.name, Any::class.java)
-        }
-    }
+    // Binds all parameters with one call: every bind call on the immutable [GenericExecuteSpec] copies
+    // all parameters bound so far, so binding one by one takes quadratic time.
+    private fun DatabaseClient.sql(sql: Sql): GenericExecuteSpec = this.sql(sql.body).bindValues(
+        sql.parameters.associate { parameter ->
+            parameter.name to (parameter.value?.let { toBindValue(it) } ?: Parameters.`in`(Any::class.java))
+        },
+    )
 
-    private fun GenericExecuteSpec.bind(parameter: NamedSqlParameter): GenericExecuteSpec =
-        bindValue(parameter.name, checkNotNull(parameter.value))
-
-    private fun GenericExecuteSpec.bindValue(
-        name: String,
-        value: Any,
-    ): GenericExecuteSpec {
+    // Returns the value to bind, or a typed NULL parameter when the conversion results in null.
+    private fun toBindValue(value: Any): Any {
         val targetType = customConversions.getCustomWriteTarget(value::class.java)
         if (targetType.isPresent) {
             // The Converter contract allows a null result; bind it as SQL NULL of the target type.
-            val converted = conversionService.convert(value, targetType.get())
-            return if (converted != null) {
-                bind(name, converted)
-            } else {
-                bindNull(name, targetType.get())
-            }
+            return conversionService.convert(value, targetType.get()) ?: Parameters.`in`(targetType.get())
         }
 
         if (KotlinDetector.isInlineClass(value.javaClass)) {
@@ -104,16 +91,16 @@ internal class DefaultSpringR2dbcKueryClient(
                     val bindNullType = writeConverter.componentWriteTarget(underlying)
                         ?: PRIMITIVE_ARRAY_TO_OBJECT_ARRAY[underlying]
                         ?: underlying
-                    return bindNull(name, bindNullType)
+                    return Parameters.`in`(bindNullType)
                 }
-            return bindValue(name, unwrapped)
+            return toBindValue(unwrapped)
         }
 
         return when (value) {
-            is Collection<*> -> bind(name, writeConverter.convertCollection(value))
-            is Array<*> -> bind(name, writeConverter.convertArray(value))
-            is Enum<*> -> bind(name, value.name)
-            else -> bind(name, boxPrimitiveArray(value) ?: value)
+            is Collection<*> -> writeConverter.convertCollection(value)
+            is Array<*> -> writeConverter.convertArray(value)
+            is Enum<*> -> value.name
+            else -> boxPrimitiveArray(value) ?: value
         }
     }
 
