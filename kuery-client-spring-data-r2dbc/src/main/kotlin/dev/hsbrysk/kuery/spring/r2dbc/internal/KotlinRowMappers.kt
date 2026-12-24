@@ -55,8 +55,9 @@ private fun retrieveTyped(
 
 /**
  * Reads the column as [type], or returns the result of [fallback] if the driver cannot decode it to
- * that type, or is known to reject it (see [rememberingRejectedTypes]). Any other failure (a driver/connection error, an IndexOutOfBoundsException) is an
- * unexpected fault that must propagate, not be masked here.
+ * that type, or is known to reject it (see [rememberingRejectedTypes]). Any other failure (a
+ * driver/connection error, an IndexOutOfBoundsException) is an unexpected fault that must propagate,
+ * not be masked here.
  */
 @Suppress("SwallowedException")
 internal inline fun Readable.getOrElse(
