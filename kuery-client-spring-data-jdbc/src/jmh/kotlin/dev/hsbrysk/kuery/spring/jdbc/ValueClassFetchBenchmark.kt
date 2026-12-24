@@ -19,11 +19,12 @@ import java.util.concurrent.TimeUnit
 Run settings (fork = 1, 1 warmup + 2 measurement iterations of 2s) come from conventions.jmh, so
 Cnt = 2 and there is no error interval; the scores below are a single directional measurement.
 
-Benchmark                                        Mode  Cnt    Score   Error  Units
-ValueClassFetchBenchmark.plainDataClassList      avgt    2  275.379          us/op
-ValueClassFetchBenchmark.stringScalarList        avgt    2   39.763          us/op
-ValueClassFetchBenchmark.valueClassPropertyList  avgt    2  267.776          us/op
-ValueClassFetchBenchmark.valueClassScalarList    avgt    2   44.170          us/op
+Benchmark                                               Mode  Cnt    Score   Error  Units
+ValueClassFetchBenchmark.plainDataClassList             avgt    2  394.907          us/op
+ValueClassFetchBenchmark.stringScalarList               avgt    2   46.907          us/op
+ValueClassFetchBenchmark.valueClassPropertyList         avgt    2  292.458          us/op
+ValueClassFetchBenchmark.valueClassScalarList           avgt    2   58.296          us/op
+ValueClassFetchBenchmark.valueClassSnakeCaseColumnList  avgt    2  295.655          us/op
  */
 
 /**
@@ -39,6 +40,9 @@ ValueClassFetchBenchmark.valueClassScalarList    avgt    2   44.170          us/
  *   the value class scalar was modestly slower than a plain String scalar and the value class
  *   property landed in the same range as the plain data class. Single fork, no error interval —
  *   read the numbers as directional.
+ * - [valueClassSnakeCaseColumnList] guards the column lookup of a multi-word property. Probing for
+ *   the lowercased name with `ResultSet.findColumn` threw an SQLException on every row, and this
+ *   case took about 2700 us/op.
  */
 @OptIn(DelicateKueryClientApi::class)
 @State(Scope.Benchmark)
@@ -56,6 +60,11 @@ open class ValueClassFetchBenchmark {
     data class VcUser(
         val id: Long,
         val name: UserName,
+    )
+
+    data class VcUserWithSnakeCaseColumn(
+        val id: Long,
+        val userName: UserName,
     )
 
     private lateinit var kueryClient: KueryBlockingClient
@@ -85,6 +94,13 @@ open class ValueClassFetchBenchmark {
     fun valueClassPropertyList(blackhole: Blackhole) {
         blackhole.consume(
             kueryClient.sql { addUnsafe("SELECT id, name FROM users") }.list<VcUser>(),
+        )
+    }
+
+    @Benchmark
+    fun valueClassSnakeCaseColumnList(blackhole: Blackhole) {
+        blackhole.consume(
+            kueryClient.sql { addUnsafe("SELECT id, name AS user_name FROM users") }.list<VcUserWithSnakeCaseColumn>(),
         )
     }
 

@@ -36,9 +36,6 @@ ConvertedColumnFetchBenchmark.stringColumns                   avgt    2   804.87
 /**
  * End-to-end fetch of 1000 rows with four VARCHAR columns from in-memory H2. [stringColumns] is the
  * reference; the others map the same columns to a type that only a reading converter can produce.
- *
- * Property names are single words on purpose: the value class mapper looks up a multi-word name in
- * its lowercased form before the underscored one, and the failed lookup would dominate the score.
  */
 @OptIn(DelicateKueryClientApi::class)
 @State(Scope.Benchmark)
