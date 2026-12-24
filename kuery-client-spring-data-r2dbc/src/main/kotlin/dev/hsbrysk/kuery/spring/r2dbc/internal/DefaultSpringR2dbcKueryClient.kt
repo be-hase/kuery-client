@@ -297,20 +297,17 @@ internal class DefaultSpringR2dbcKueryClient(
         private val requiredType: Class<*>,
         private val conversionService: ConversionService,
     ) : Function<Readable, Any> {
-        override fun apply(readable: Readable): Any = try {
-            readable.get(0, requiredType) ?: NullValue
-        } catch (ignored: IllegalArgumentException) {
-            val result = readable.get(0)
-            when {
-                result == null -> NullValue
-                conversionService.canConvert(result.javaClass, requiredType) -> {
-                    conversionService.convert(result, requiredType) ?: NullValue
-                }
-                else -> throw IllegalArgumentException(
-                    "Value [$result] is of type [${result.javaClass.name}] and " +
-                        "cannot be converted to required type [${requiredType.name}]",
-                )
-            }
+        override fun apply(readable: Readable): Any =
+            readable.getOrElse(0, requiredType) { convert(readable.get(0)) } ?: NullValue
+
+        private fun convert(result: Any?): Any? = when {
+            result == null -> null
+            conversionService.canConvert(result.javaClass, requiredType) ->
+                conversionService.convert(result, requiredType)
+            else -> throw IllegalArgumentException(
+                "Value [$result] is of type [${result.javaClass.name}] and " +
+                    "cannot be converted to required type [${requiredType.name}]",
+            )
         }
     }
 }
