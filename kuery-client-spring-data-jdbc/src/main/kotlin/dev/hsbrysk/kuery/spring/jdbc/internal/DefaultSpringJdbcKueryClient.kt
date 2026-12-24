@@ -213,8 +213,9 @@ internal class DefaultSpringJdbcKueryClient(
                 when {
                     // Checked before isSimpleProperty: a value class implementing e.g.
                     // CharSequence would otherwise be misrouted to the simple-type path.
-                    // Spring's DataClassRowMapper cannot handle value classes; take over only
-                    // for those cases and leave everything else on the Spring mapper.
+                    // Spring's DataClassRowMapper cannot handle value classes; take over
+                    // construction only for those cases. The Converting* mappers are the Spring
+                    // mappers with a different way to read column values.
                     returnType.isValue -> ValueClassScalarRowMapper(returnType, cs)
                     // Align with Spring Data JDBC's [DefaultJdbcClient] behavior
                     BeanUtils.isSimpleProperty(returnType.java) ->

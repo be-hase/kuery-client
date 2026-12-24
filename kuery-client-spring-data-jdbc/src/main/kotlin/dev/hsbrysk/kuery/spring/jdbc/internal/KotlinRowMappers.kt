@@ -162,13 +162,13 @@ internal class ConvertingDataClassRowMapper<T : Any>(
 
 /**
  * A [DataClassRowMapper] equivalent for Kotlin classes with value class constructor parameters,
- * which the Spring implementation cannot instantiate. Only the construction step is replaced:
+ * which the Spring implementation cannot instantiate. The construction step is replaced:
  * constructor arguments are resolved by column matching (the lowercased parameter name, then its
  * underscored form) and the constructor is invoked through Kotlin reflection (`callBy`), which
  * handles value class boxing and, like `BeanUtils.instantiateClass`, applies Kotlin default values
- * by omitting null arguments for optional parameters. Everything else — value retrieval,
- * non-value-class argument conversion, and setter population of non-constructor properties — is
- * inherited from the Spring mapper.
+ * by omitting null arguments for optional parameters. Column values are read with the same rule as
+ * in [ConvertingDataClassRowMapper]. Everything else — non-value-class argument conversion and
+ * setter population of non-constructor properties — is inherited from the Spring mapper.
  *
  * This extends [BeanPropertyRowMapper] rather than [DataClassRowMapper]: since Spring Framework
  * 7.1, `DataClassRowMapper.initialize` indexes the parameter names by the JVM constructor's
