@@ -51,14 +51,26 @@ private fun retrieveTyped(
     index: Int,
     type: Class<*>,
     raw: Any?,
+): Any? = readable.getOrElse(index, type) { raw }
+
+/**
+ * Reads the column as [type], or returns the result of [fallback] if the driver cannot decode it to
+ * that type. Any other failure (a driver/connection error, an IndexOutOfBoundsException) is an
+ * unexpected fault that must propagate, not be masked here.
+ */
+@Suppress("SwallowedException")
+internal inline fun Readable.getOrElse(
+    index: Int,
+    type: Class<*>,
+    fallback: () -> Any?,
 ): Any? = try {
-    readable.get(index, type)
-} catch (@Suppress("SwallowedException") ex: IllegalArgumentException) {
-    // The R2DBC SPI signals "the column cannot be decoded to the requested type" as
-    // IllegalArgumentException — the same signal SingleColumnRowMapper falls back on. This is the
-    // only failure that should degrade to the raw value; anything else (a driver/connection error,
-    // an IndexOutOfBoundsException) is an unexpected fault that must propagate, not be masked here.
-    raw
+    get(index, type)
+} catch (ex: IllegalArgumentException) {
+    // The R2DBC SPI signals "the column cannot be decoded to the requested type" this way.
+    fallback()
+} catch (ex: ClassCastException) {
+    // The PostgreSQL driver signals the same this way when the column is an empty array.
+    fallback()
 }
 
 /**
