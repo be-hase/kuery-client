@@ -51,14 +51,38 @@ private fun retrieveTyped(
     index: Int,
     type: Class<*>,
     raw: Any?,
-): Any? = try {
-    readable.get(index, type)
-} catch (@Suppress("SwallowedException") ex: IllegalArgumentException) {
-    // The R2DBC SPI signals "the column cannot be decoded to the requested type" as
-    // IllegalArgumentException — the same signal SingleColumnRowMapper falls back on. This is the
-    // only failure that should degrade to the raw value; anything else (a driver/connection error,
-    // an IndexOutOfBoundsException) is an unexpected fault that must propagate, not be masked here.
-    raw
+): Any? {
+    if (readable.isKnownToReject(index, type)) {
+        return raw
+    }
+    return try {
+        readable.get(index, type)
+    } catch (@Suppress("SwallowedException") ex: IllegalArgumentException) {
+        // The R2DBC SPI signals "the column cannot be decoded to the requested type" as
+        // IllegalArgumentException — the same signal SingleColumnRowMapper falls back on. This is the
+        // only failure that should degrade to the raw value; anything else (a driver/connection error,
+        // an IndexOutOfBoundsException) is an unexpected fault that must propagate, not be masked here.
+        raw
+    }
+}
+
+/**
+ * A [DataClassRowMapper] that does not ask the driver again for a type it is known to reject (see
+ * [rememberingRejectedTypes]).
+ */
+internal open class RejectionAwareDataClassRowMapper<T : Any>(
+    mappedClass: Class<T>,
+    conversionService: ConversionService,
+) : DataClassRowMapper<T>(mappedClass, conversionService) {
+    override fun getItemValue(
+        readable: Readable,
+        itemIndex: Int,
+        paramType: Class<*>,
+    ): Any? = if (readable.isKnownToReject(itemIndex, paramType)) {
+        readable.get(itemIndex)
+    } else {
+        super.getItemValue(readable, itemIndex, paramType)
+    }
 }
 
 /**
@@ -74,7 +98,7 @@ private fun retrieveTyped(
 internal class ValueClassPropertyRowMapper(
     kClass: KClass<*>,
     private val kotlinConversionService: ConversionService,
-) : DataClassRowMapper<Any>(
+) : RejectionAwareDataClassRowMapper<Any>(
     @Suppress("UNCHECKED_CAST")
     (kClass.java as Class<Any>),
     kotlinConversionService,
