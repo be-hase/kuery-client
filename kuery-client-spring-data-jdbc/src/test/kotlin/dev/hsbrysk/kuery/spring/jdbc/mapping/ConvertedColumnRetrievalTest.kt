@@ -8,20 +8,15 @@ import dev.hsbrysk.kuery.core.KueryBlockingClient
 import dev.hsbrysk.kuery.core.list
 import dev.hsbrysk.kuery.core.single
 import dev.hsbrysk.kuery.spring.jdbc.H2TestDatabase
+import dev.hsbrysk.kuery.spring.jdbc.ResultSetRecordingDataSource
 import dev.hsbrysk.kuery.spring.jdbc.SpringJdbcKueryClient
 import org.junit.jupiter.api.Test
 import org.springframework.core.convert.converter.Converter
 import org.springframework.data.convert.ReadingConverter
-import java.lang.reflect.InvocationTargetException
-import java.lang.reflect.Proxy
-import java.sql.Connection
-import java.sql.PreparedStatement
-import java.sql.ResultSet
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import javax.sql.DataSource
 
 /**
  * Drivers answer `getObject(int, Class)` for a type they do not know with an SQLException, which is
@@ -68,10 +63,10 @@ class ConvertedColumnRetrievalTest {
         override fun convert(source: String): Text = Text(source)
     }
 
-    private val requestedTypes = mutableListOf<Class<*>>()
+    private val dataSource = ResultSetRecordingDataSource(H2TestDatabase().dataSource)
 
     private val kueryClient: KueryBlockingClient = SpringJdbcKueryClient.builder()
-        .dataSource(recording(H2TestDatabase().dataSource))
+        .dataSource(dataSource)
         .converters(listOf(StringToTextConverter()))
         .build()
 
@@ -82,7 +77,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record).isEqualTo(ConstructorRecord(Text("a")))
-        assertThat(requestedTypes).isEmpty()
+        assertThat(dataSource.requestedTypes).isEmpty()
     }
 
     @Test
@@ -92,7 +87,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record.text).isEqualTo(Text("a"))
-        assertThat(requestedTypes).isEmpty()
+        assertThat(dataSource.requestedTypes).isEmpty()
     }
 
     @Test
@@ -102,7 +97,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record).isEqualTo(RecordWithValueClass(Id(1), Text("a")))
-        assertThat(requestedTypes.filter { it == Text::class.java }).isEmpty()
+        assertThat(dataSource.requestedTypes.filter { it == Text::class.java }).isEmpty()
     }
 
     @Test
@@ -112,7 +107,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record).isEqualTo(RecordWithNestedText(Title(Text("a"))))
-        assertThat(requestedTypes).isEmpty()
+        assertThat(dataSource.requestedTypes).isEmpty()
     }
 
     @Test
@@ -122,7 +117,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record).isEqualTo(ListRecord(listOf("a", "b")))
-        assertThat(requestedTypes).isEmpty()
+        assertThat(dataSource.requestedTypes).isEmpty()
     }
 
     @Test
@@ -141,7 +136,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record).isEqualTo(TemporalRecord(LocalDateTime.of(2026, 1, 2, 3, 4, 5)))
-        assertThat(requestedTypes).containsExactly(LocalDateTime::class.java)
+        assertThat(dataSource.requestedTypes).containsExactly(LocalDateTime::class.java)
     }
 
     @Test
@@ -151,7 +146,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record).isEqualTo(InstantRecord(EXPECTED_INSTANT))
-        assertThat(requestedTypes).isEmpty()
+        assertThat(dataSource.requestedTypes).isEmpty()
     }
 
     @Test
@@ -161,7 +156,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(instants).containsExactly(EXPECTED_INSTANT)
-        assertThat(requestedTypes).isEmpty()
+        assertThat(dataSource.requestedTypes).isEmpty()
     }
 
     @Test
@@ -172,7 +167,7 @@ class ConvertedColumnRetrievalTest {
 
         // then
         assertThat(record).isEqualTo(RecordWithNestedInstant(OccurredAt(EXPECTED_INSTANT)))
-        assertThat(requestedTypes).isEmpty()
+        assertThat(dataSource.requestedTypes).isEmpty()
     }
 
     @Test
@@ -183,32 +178,8 @@ class ConvertedColumnRetrievalTest {
         // then
         val startOfDay = LocalDate.of(2026, 1, 2).atStartOfDay(ZoneId.systemDefault()).toInstant()
         assertThat(record).isEqualTo(InstantRecord(startOfDay))
-        assertThat(requestedTypes).containsExactly(Instant::class.java)
+        assertThat(dataSource.requestedTypes).containsExactly(Instant::class.java)
     }
-
-    private fun recording(dataSource: DataSource): DataSource = proxy<DataSource>(dataSource) { connection ->
-        if (connection !is Connection) return@proxy connection
-        proxy<Connection>(connection) { statement ->
-            if (statement !is PreparedStatement) return@proxy statement
-            proxy<PreparedStatement>(statement) { resultSet ->
-                if (resultSet is ResultSet) proxy<ResultSet>(resultSet) { it } else resultSet
-            }
-        }
-    }
-
-    private inline fun <reified T : Any> proxy(
-        target: T,
-        crossinline wrapResult: (Any?) -> Any?,
-    ): T = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(T::class.java)) { _, method, args ->
-        if (target is ResultSet && method.name == "getObject") {
-            (args.getOrNull(1) as? Class<*>)?.let { requestedTypes += it }
-        }
-        try {
-            wrapResult(method.invoke(target, *args.orEmpty()))
-        } catch (ex: InvocationTargetException) {
-            throw ex.targetException
-        }
-    } as T
 
     companion object {
         private val EXPECTED_INSTANT =
