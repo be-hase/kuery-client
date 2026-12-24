@@ -28,7 +28,6 @@ import org.springframework.core.convert.ConversionService
 import org.springframework.dao.EmptyResultDataAccessException
 import org.springframework.dao.TypeMismatchDataAccessException
 import org.springframework.data.r2dbc.convert.R2dbcCustomConversions
-import org.springframework.r2dbc.core.DataClassRowMapper
 import org.springframework.r2dbc.core.DatabaseClient
 import org.springframework.r2dbc.core.DatabaseClient.GenericExecuteSpec
 import reactor.core.publisher.Flux
@@ -161,7 +160,7 @@ internal class DefaultSpringR2dbcKueryClient(
 
         override suspend fun <T : Any> list(returnType: KClass<T>): List<T> {
             val mapper = mapper(returnType)
-            val values = spec.map(mapper).all().collectList()
+            val values = spec.map(mapper.rememberingRejectedTypes()).all().collectList()
                 .sqlId(sqlId)
                 .observe()
                 .awaitSingle()
@@ -189,7 +188,7 @@ internal class DefaultSpringR2dbcKueryClient(
             // However, should it be the time until the flow terminates or the time until the first element is obtained?
             // There are many uncertainties, so I will not implement it for now.
             val mapper = mapper(returnType)
-            val flow = spec.map(mapper).all().sqlId(sqlId).asFlow()
+            val flow = spec.map(mapper.rememberingRejectedTypes()).all().sqlId(sqlId).asFlow()
             @Suppress("UNCHECKED_CAST")
             return if (isScalarMapper(mapper)) {
                 flow.map { it.unwrapNullValue<T>() } as Flow<T>
@@ -265,14 +264,15 @@ internal class DefaultSpringR2dbcKueryClient(
                 when {
                     // Checked before isSimpleProperty: a value class implementing e.g.
                     // CharSequence would otherwise be misrouted to the simple-type path.
-                    // Spring's DataClassRowMapper cannot handle value classes; take over only
-                    // for those cases and leave everything else on the Spring mapper.
+                    // Spring's DataClassRowMapper cannot handle value classes; take over
+                    // construction only for those cases. RejectionAwareDataClassRowMapper is the
+                    // Spring mapper with a different way to read column values.
                     returnType.isValue -> ValueClassScalarRowMapper(returnType, conversionService)
                     BeanUtils.isSimpleProperty(returnType.java) ->
                         SingleColumnRowMapper(returnType.javaObjectType, conversionService)
                     hasValueClassConstructorParameters(returnType) ->
                         ValueClassPropertyRowMapper(returnType, conversionService)
-                    else -> DataClassRowMapper(returnType.java, conversionService)
+                    else -> RejectionAwareDataClassRowMapper(returnType.java, conversionService)
                 }
             }
             @Suppress("UNCHECKED_CAST")

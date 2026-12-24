@@ -55,22 +55,47 @@ private fun retrieveTyped(
 
 /**
  * Reads the column as [type], or returns the result of [fallback] if the driver cannot decode it to
- * that type. Any other failure (a driver/connection error, an IndexOutOfBoundsException) is an
- * unexpected fault that must propagate, not be masked here.
+ * that type, or is known to reject it (see [rememberingRejectedTypes]). Any other failure (a
+ * driver/connection error, an IndexOutOfBoundsException) is an unexpected fault that must propagate,
+ * not be masked here.
  */
 @Suppress("SwallowedException")
 internal inline fun Readable.getOrElse(
     index: Int,
     type: Class<*>,
     fallback: () -> Any?,
-): Any? = try {
-    get(index, type)
-} catch (ex: IllegalArgumentException) {
-    // The R2DBC SPI signals "the column cannot be decoded to the requested type" this way.
-    fallback()
-} catch (ex: ClassCastException) {
-    // The PostgreSQL driver signals the same this way when the column is an empty array.
-    fallback()
+): Any? {
+    if (isKnownToReject(index, type)) {
+        return fallback()
+    }
+    return try {
+        get(index, type)
+    } catch (ex: IllegalArgumentException) {
+        // The R2DBC SPI signals "the column cannot be decoded to the requested type" this way.
+        fallback()
+    } catch (ex: ClassCastException) {
+        // The PostgreSQL driver signals the same this way when the column is an empty array.
+        fallback()
+    }
+}
+
+/**
+ * A [DataClassRowMapper] that does not ask the driver again for a type it is known to reject (see
+ * [rememberingRejectedTypes]).
+ */
+internal open class RejectionAwareDataClassRowMapper<T : Any>(
+    mappedClass: Class<T>,
+    conversionService: ConversionService,
+) : DataClassRowMapper<T>(mappedClass, conversionService) {
+    override fun getItemValue(
+        readable: Readable,
+        itemIndex: Int,
+        paramType: Class<*>,
+    ): Any? = if (readable.isKnownToReject(itemIndex, paramType)) {
+        readable.get(itemIndex)
+    } else {
+        super.getItemValue(readable, itemIndex, paramType)
+    }
 }
 
 /**
@@ -79,14 +104,14 @@ internal inline fun Readable.getOrElse(
  * arguments are resolved with the inherited column matching (the lowercased parameter name, then
  * its underscored form) and the constructor is invoked through Kotlin reflection (`callBy`),
  * which handles value class boxing and, like `BeanUtils.instantiateClass`, applies Kotlin
- * default values by omitting null arguments for optional parameters. Everything else — value
- * retrieval, non-value-class argument conversion, and setter population of non-constructor
- * properties — is inherited from the Spring mapper.
+ * default values by omitting null arguments for optional parameters. Value retrieval is inherited
+ * from [RejectionAwareDataClassRowMapper]. Everything else — non-value-class argument conversion and
+ * setter population of non-constructor properties — is inherited from the Spring mapper.
  */
 internal class ValueClassPropertyRowMapper(
     kClass: KClass<*>,
     private val kotlinConversionService: ConversionService,
-) : DataClassRowMapper<Any>(
+) : RejectionAwareDataClassRowMapper<Any>(
     @Suppress("UNCHECKED_CAST")
     (kClass.java as Class<Any>),
     kotlinConversionService,
