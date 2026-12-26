@@ -3,6 +3,7 @@ plugins {
     id("conventions.public-api")
     id("conventions.maven-publish")
     id("conventions.jmh")
+    id("conventions.spring-overhead")
     id("conventions.kover")
 }
 
@@ -32,4 +33,11 @@ dependencies {
 
     jmhImplementation(platform(libs.spring.boot.bom))
     jmhImplementation("com.h2database:h2")
+}
+
+tasks.checkSpringOverhead {
+    maxTimeRatio = 2.0
+    maxAllocationRatio = 1.2
+    // Spring cannot map value classes, so this compares with plain types. Boxing needs extra work.
+    maxAllocationRatios = mapOf("valueClassColumns" to 1.5)
 }

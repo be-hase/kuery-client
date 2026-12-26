@@ -31,6 +31,9 @@ Kuery Client is a Kotlin SQL client library that enables writing raw SQL using K
 # Auto-format
 ./gradlew ktlintFormat
 
+# Compare the spring-data modules with plain Spring (about 5 minutes per module, no Docker)
+./gradlew checkSpringOverhead
+
 # Update ABI reference dumps (run after changing public API; commit the api/*.api files)
 ./gradlew updateKotlinAbi
 ```
@@ -109,6 +112,15 @@ Pick the database by asking: "can this behavior differ per driver/DB code path?"
 - **Our own layer** (builder, mapper wrapping, terminal operations): use the in-memory H2 setup (`H2TestDatabase`) in the module's root test package — no container needed. H2 is configured with MySQL-like identifier behavior.
 - **Driver-dependent behavior** (binding, codecs, type mapping, generated keys, etc.): use the `mysql` / `postgres` subpackages, which run real databases via Testcontainers (only the dialects where the behavior matters — both are not required). Keep the `MySql` / `Postgres` class-name prefix even inside the dialect package (e.g., `mysql.MySqlNullBindingTest`).
 - Caveat: r2dbc-h2 executes queries synchronously, so tests that depend on actual suspension (e.g., Observation propagation) must go in the `mysql` package instead.
+
+### Performance Regressions
+
+`SpringOverheadBenchmark` in the jdbc and r2dbc modules (`src/jmh`) runs the same queries through this client and through the Spring client it is built on. `checkSpringOverhead` compares the two and fails when the time or allocation ratio is above the limit in the module's `build.gradle.kts`. The `spring-overhead` CI job runs it on every pull request and writes the table to the job summary.
+
+- Allocation per operation hardly varies between runs, so its limits are tight. Time varies on shared runners, so its limits only catch large regressions.
+- The spring side must be Spring at its best for the same columns. Spring has slow paths of its own (e.g. an exception per row for a type the driver rejects), and comparing with one would hide the same problem in this client.
+- It runs on H2 only. Problems that depend on another driver need a test that records what the driver is asked for, such as `MySqlInstantRetrievalTest` or `PostgresRejectedTypeTest`.
+- When a fix changes the cost of a path that no benchmark covers, add a benchmark for it. Raise a limit only for a cost that is intended, and say why next to it.
 
 ### Compiler Plugin Test Placement
 
