@@ -44,6 +44,6 @@ dependencies {
 }
 
 tasks.checkSpringOverhead {
-    maxTimeRatio = 2.0
+    maxTimeRatio = 1.5
     maxAllocationRatio = 1.2
 }

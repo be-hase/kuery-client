@@ -36,8 +36,16 @@ dependencies {
 }
 
 tasks.checkSpringOverhead {
-    maxTimeRatio = 2.0
+    maxTimeRatio = 1.5
     maxAllocationRatio = 1.2
-    // Spring cannot map value classes, so this compares with plain types. Boxing needs extra work.
-    maxAllocationRatios = mapOf("valueClassColumns" to 1.5)
+    // Spring cannot map value classes, so the spring side reads plain types. Boxing the values and
+    // calling the constructor through Kotlin reflection is extra work.
+    maxTimeRatios = mapOf("valueClassColumns" to 2.0)
+    maxAllocationRatios = mapOf(
+        "valueClassColumns" to 1.6,
+        // The spring side reads plain strings, so the conversion itself is extra.
+        "convertedColumns" to 1.3,
+        // Building the SQL costs about 1 KB per query, which only shows next to a single row.
+        "singleRow" to 1.4,
+    )
 }

@@ -16,6 +16,7 @@ import org.openjdk.jmh.annotations.State
 import org.openjdk.jmh.annotations.TearDown
 import org.springframework.core.convert.converter.Converter
 import org.springframework.data.convert.ReadingConverter
+import org.springframework.jdbc.core.DataClassRowMapper
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
 import java.util.concurrent.TimeUnit
@@ -28,6 +29,9 @@ import java.util.concurrent.TimeUnit
  * The spring side of [convertedColumns], [enumColumns], and [valueClassColumns] reads the same
  * columns as plain strings. Spring itself is slow or unable to read some of these types, so
  * comparing with the same type would hide a regression.
+ *
+ * It maps rows with [DataClassRowMapper], which this client builds on. The mapper that [JdbcClient]
+ * picks for a class by default allocates more, and would leave more room for a regression.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
@@ -129,14 +133,16 @@ open class SpringOverheadBenchmark {
     }
 
     private class SpringQueries(private val client: JdbcClient) : Queries {
+        private val contactMapper = DataClassRowMapper(Contact::class.java)
+
         override fun singleRow(id: Long): Any = client.sql("SELECT * FROM contacts WHERE contact_id = :id")
             .param("id", id)
-            .query(Contact::class.java)
+            .query(contactMapper)
             .single()
 
         override fun scalars(): Any = client.sql("SELECT display_name FROM contacts").query(String::class.java).list()
 
-        override fun plainColumns(): Any = client.sql("SELECT * FROM contacts").query(Contact::class.java).list()
+        override fun plainColumns(): Any = client.sql("SELECT * FROM contacts").query(contactMapper).list()
 
         override fun convertedColumns(): Any = plainColumns()
 

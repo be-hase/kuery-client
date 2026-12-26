@@ -60,7 +60,15 @@ jobs:
         run: ./gradlew checkSpringOverhead --continue
       - name: Write summary
         if: always()
-        run: cat kuery-client-spring-data-*/build/reports/spring-overhead/report.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          for module in kuery-client-spring-data-jdbc kuery-client-spring-data-r2dbc; do
+            report="$module/build/reports/spring-overhead/report.md"
+            if [ -f "$report" ]; then
+              cat "$report"
+            else
+              printf '### %s\n\nNo report, because a step before it failed. See the log of the failed step.\n\n' "$module"
+            fi
+          done >> "$GITHUB_STEP_SUMMARY"
 
   build-docs:
     runs-on: ubuntu-latest
