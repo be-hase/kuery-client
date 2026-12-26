@@ -56,10 +56,11 @@ public object ValueClasses {
         private val constructorImpl: Method,
         private val boxImpl: Method,
     ) {
-        private val parameterType: Class<*> = constructorImpl.parameterTypes.single()
+        private val acceptedType: Class<*> =
+            ClassUtils.resolvePrimitiveIfNecessary(constructorImpl.parameterTypes.single())
 
         /** Whether [value] matches the (erased) underlying type this fast path expects. */
-        fun accepts(value: Any): Boolean = ClassUtils.resolvePrimitiveIfNecessary(parameterType).isInstance(value)
+        fun accepts(value: Any): Boolean = acceptedType.isInstance(value)
 
         // constructor-impl runs `init`; box-impl wraps the result. May throw
         // InvocationTargetException, which the caller unwraps.
