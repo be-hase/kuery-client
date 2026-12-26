@@ -39,6 +39,37 @@ jobs:
           disable_search: true
           fail_ci_if_error: false
 
+  # Compares the spring-data modules with the Spring clients they are built on, in the same run, so
+  # the speed of the runner cancels out.
+  spring-overhead:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Build benchmarks # beforehand, so that no compilation runs next to a benchmark
+        run: ./gradlew :kuery-client-spring-data-jdbc:jmhCompileGeneratedClasses :kuery-client-spring-data-r2dbc:jmhCompileGeneratedClasses
+      - name: Check overhead
+        run: ./gradlew checkSpringOverhead --continue
+      - name: Write summary
+        if: always()
+        run: |
+          for module in kuery-client-spring-data-jdbc kuery-client-spring-data-r2dbc; do
+            report="$module/build/reports/spring-overhead/report.md"
+            if [ -f "$report" ]; then
+              cat "$report"
+            else
+              printf '### %s\n\nNo report, because a step before it failed. See the log of the failed step.\n\n' "$module"
+            fi
+          done >> "$GITHUB_STEP_SUMMARY"
+
   build-docs:
     runs-on: ubuntu-latest
     timeout-minutes: 15

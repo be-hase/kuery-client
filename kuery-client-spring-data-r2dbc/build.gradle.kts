@@ -3,6 +3,7 @@ plugins {
     id("conventions.public-api")
     id("conventions.maven-publish")
     id("conventions.jmh")
+    id("conventions.spring-overhead")
     id("conventions.kover")
 }
 
@@ -37,4 +38,12 @@ dependencies {
     testImplementation(libs.micrometer.observation.test)
 
     kotlinCompilerPluginClasspath(projects.kueryClientCompiler)
+
+    jmhImplementation(platform(libs.spring.boot.bom))
+    jmhImplementation("io.r2dbc:r2dbc-h2")
+}
+
+tasks.checkSpringOverhead {
+    maxTimeRatio = 1.5
+    maxAllocationRatio = 1.2
 }

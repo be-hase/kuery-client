@@ -93,7 +93,7 @@ private inline fun getColumnValuePreferringConversion(
     conversionService: ConversionService,
     retrieveTyped: () -> Any?,
 ): Any? {
-    if (!isOftenRejectedByDrivers(type)) {
+    if (!OFTEN_REJECTED_BY_DRIVERS.get(type)) {
         return retrieveTyped()
     }
     val raw = JdbcUtils.getResultSetValue(rs, index)
@@ -110,12 +110,16 @@ private fun canConvert(
 ): Boolean = !(type == Instant::class.java && (raw is Date || raw is Time)) &&
     conversionService.canConvert(raw.javaClass, type)
 
-private fun isOftenRejectedByDrivers(type: Class<*>): Boolean = when {
-    type.isEnum -> false
-    type == Instant::class.java -> true
-    type.packageName.startsWith("java.") ->
-        Collection::class.java.isAssignableFrom(type) || Map::class.java.isAssignableFrom(type)
-    else -> true
+// Cached per type because this is asked for every column of every row: evaluating it each time more
+// than doubled the time to fetch a list of strings.
+private val OFTEN_REJECTED_BY_DRIVERS = object : ClassValue<Boolean>() {
+    override fun computeValue(type: Class<*>): Boolean = when {
+        type.isEnum -> false
+        type == Instant::class.java -> true
+        type.packageName.startsWith("java.") ->
+            Collection::class.java.isAssignableFrom(type) || Map::class.java.isAssignableFrom(type)
+        else -> true
+    }
 }
 
 /** A [SingleColumnRowMapper] that does not ask the driver for types only a converter can produce. */
