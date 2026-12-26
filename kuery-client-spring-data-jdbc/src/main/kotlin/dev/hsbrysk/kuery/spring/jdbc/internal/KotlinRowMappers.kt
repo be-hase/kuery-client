@@ -19,6 +19,7 @@ import org.springframework.jdbc.support.JdbcUtils
 import java.beans.PropertyDescriptor
 import java.sql.Date
 import java.sql.ResultSet
+import java.sql.ResultSetMetaData
 import java.sql.SQLException
 import java.sql.Time
 import java.time.Instant
@@ -168,7 +169,7 @@ internal class ConvertingDataClassRowMapper<T : Any>(
  * A [DataClassRowMapper] equivalent for Kotlin classes with value class constructor parameters,
  * which the Spring implementation cannot instantiate. The construction step is replaced:
  * constructor arguments are resolved by column matching (the lowercased parameter name, then its
- * underscored form) and the constructor is invoked through Kotlin reflection (`callBy`), which
+ * underscored form) and the constructor is invoked through Kotlin reflection, which
  * handles value class boxing and, like `BeanUtils.instantiateClass`, applies Kotlin default values
  * by omitting null arguments for optional parameters. Column values are read with the same rule as
  * in [ConvertingDataClassRowMapper]. Everything else — non-value-class argument conversion and
@@ -196,6 +197,11 @@ internal class ValueClassPropertyRowMapper(
     }
     private val parameters = constructor.parameters.map { ConstructorParameter(it) }
 
+    // The mapping of the last result set. Mappers are shared between queries and threads, so every
+    // row checks that it still applies. A stale read only costs matching the labels again.
+    @Volatile
+    private var lastColumnMapping: ColumnMapping? = null
+
     init {
         conversionService = kotlinConversionService
     }
@@ -212,11 +218,14 @@ internal class ValueClassPropertyRowMapper(
         rs: ResultSet,
         tc: TypeConverter,
     ): Any {
-        val args = LinkedHashMap<KParameter, Any?>()
-        val metaData = rs.metaData
-        val columnLabels = (1..metaData.columnCount).map { JdbcUtils.lookupColumnName(metaData, it) }
-        for (parameter in parameters) {
-            val index = findColumnIndex(rs, columnLabels, parameter)
+        val columnMapping = columnMapping(rs.metaData)
+        val args = arrayOfNulls<Any?>(parameters.size)
+        var useDefaults = false
+        for (position in parameters.indices) {
+            val parameter = parameters[position]
+            val index = columnMapping.columnIndex(position)
+                // No label matches: let the driver throw its own exception, which Spring translates.
+                ?: rs.findColumn(parameter.underscoredName)
             // Value class columns are retrieved raw (no type hint) so a reading converter keyed on
             // the column's own type wins over the driver coercing the value to the underlying type;
             // the boxing path converts the raw value to the underlying via the ConversionService.
@@ -229,14 +238,26 @@ internal class ValueClassPropertyRowMapper(
             val converted = parameter.convert(raw, tc) { type ->
                 retrieveTyped(rs, index, type, raw, kotlinConversionService)
             }
-            // Omit null arguments for optional parameters so Kotlin default values apply,
-            // mirroring BeanUtils.instantiateClass.
-            if (converted == null && parameter.parameter.isOptional) {
-                continue
+            if (converted == null && parameter.isOptional) {
+                useDefaults = true
             }
-            args[parameter.parameter] = converted
+            args[position] = converted
         }
-        return callConstructor { constructor.callBy(args) }
+        // callBy is only needed to apply default values, and costs more than call.
+        return callConstructor {
+            if (useDefaults) constructor.callBy(argumentsWithoutDefaults(args)) else constructor.call(*args)
+        }
+    }
+
+    // Omits null arguments for optional parameters so Kotlin default values apply, mirroring
+    // BeanUtils.instantiateClass.
+    private fun argumentsWithoutDefaults(args: Array<Any?>): Map<KParameter, Any?> = buildMap {
+        parameters.forEachIndexed { position, parameter ->
+            val value = args[position]
+            if (value != null || !parameter.isOptional) {
+                put(parameter.parameter, value)
+            }
+        }
     }
 
     override fun getColumnValue(
@@ -253,21 +274,42 @@ internal class ValueClassPropertyRowMapper(
         super.getColumnValue(rs, index, paramType)
     }
 
+    private fun columnMapping(metaData: ResultSetMetaData): ColumnMapping {
+        lastColumnMapping?.takeIf { it.appliesTo(metaData) }?.let { return it }
+        val labels = Array(metaData.columnCount) { JdbcUtils.lookupColumnName(metaData, it + 1) }
+        val columnIndexes = IntArray(parameters.size) { findColumnIndex(labels, parameters[it]) }
+        return ColumnMapping(labels, columnIndexes).also { lastColumnMapping = it }
+    }
+
     // Matches the labels instead of probing with ResultSet.findColumn, which throws an SQLException
     // for every name that does not exist.
     private fun findColumnIndex(
-        rs: ResultSet,
-        columnLabels: List<String>,
+        labels: Array<String>,
         parameter: ConstructorParameter,
     ): Int {
         for (name in listOf(parameter.lowerCasedName, parameter.underscoredName)) {
-            val position = columnLabels.indexOfFirst { it.equals(name, ignoreCase = true) }
+            val position = labels.indexOfFirst { it.equals(name, ignoreCase = true) }
             if (position >= 0) {
                 return position + 1
             }
         }
-        // No label matches: let the driver throw its own exception, which Spring translates.
-        return rs.findColumn(parameter.underscoredName)
+        return ColumnMapping.NOT_FOUND
+    }
+
+    /** The column index of each constructor parameter, for result sets with these column [labels]. */
+    private class ColumnMapping(
+        private val labels: Array<String>,
+        private val columnIndexes: IntArray,
+    ) {
+        fun appliesTo(metaData: ResultSetMetaData): Boolean = metaData.columnCount == labels.size &&
+            labels.indices.all { labels[it] == JdbcUtils.lookupColumnName(metaData, it + 1) }
+
+        /** The 1-based column index, or null when no label matches the parameter. */
+        fun columnIndex(parameterPosition: Int): Int? = columnIndexes[parameterPosition].takeIf { it != NOT_FOUND }
+
+        companion object {
+            const val NOT_FOUND = -1
+        }
     }
 
     private inner class ConstructorParameter(val parameter: KParameter) {
@@ -278,6 +320,7 @@ internal class ValueClassPropertyRowMapper(
         private val valueClassConverter =
             if (target?.isValue == true) ValueClassColumnConverter(target, kotlinConversionService) else null
         val isValueClass = valueClassConverter != null
+        val isOptional = parameter.isOptional
 
         // Retrieval hint for the non-value-class (Spring TypeDescriptor) path only; value class
         // columns are retrieved raw.

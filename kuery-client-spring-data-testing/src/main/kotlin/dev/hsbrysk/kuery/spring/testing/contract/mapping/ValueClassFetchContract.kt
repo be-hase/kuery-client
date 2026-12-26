@@ -469,6 +469,25 @@ abstract class ValueClassFetchContract : ConverterContractBase() {
         assertThat(record).isEqualTo(AliasedRecord(UserName("direct")))
     }
 
+    data class NamedNote(
+        val name: UserName,
+        val note: String,
+    )
+
+    @Test
+    fun `each query maps value class properties by its own column order`() = runTest {
+        // when
+        val results: List<NamedNote> = listOf(
+            kueryClient.sql { +"SELECT 'a' AS name, 'b' AS note" }.single(),
+            kueryClient.sql { +"SELECT 'b' AS note, 'a' AS name" }.single(),
+            kueryClient.sql { +"SELECT 'x' AS other, 'a' AS name, 'b' AS note" }.single(),
+            kueryClient.sql { +"SELECT 'a' AS name, 'b' AS note" }.single(),
+        )
+
+        // then
+        assertThat(results).isEqualTo(List(4) { NamedNote(UserName("a"), "b") })
+    }
+
     @Test
     fun `first column wins when a value class property matches duplicate labels`() = runTest {
         val record: AliasedRecord = kueryClient.sql {

@@ -120,8 +120,9 @@ public class ValueClassColumnConverter(
         return underlying?.let { boxer.box(it) }
     }
 
-    private fun canConvert(source: Class<*>): Boolean =
-        canConvertCache.computeIfAbsent(source) { conversionService.canConvert(it, targetJavaType) }
+    // The plain get avoids allocating a lambda for every column of every row.
+    private fun canConvert(source: Class<*>): Boolean = canConvertCache[source]
+        ?: canConvertCache.computeIfAbsent(source) { conversionService.canConvert(it, targetJavaType) }
 }
 
 private val boxers = object : ClassValue<ValueClassBoxer>() {
@@ -172,7 +173,7 @@ private class ValueClassBoxer(target: KClass<*>) {
  * than wrapped in [InvocationTargetException].
  */
 @KueryClientInternalApi
-public fun callConstructor(block: () -> Any?): Any = try {
+public inline fun callConstructor(block: () -> Any?): Any = try {
     checkNotNull(block())
 } catch (ex: InvocationTargetException) {
     throw ex.targetException

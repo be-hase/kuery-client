@@ -4,6 +4,7 @@ import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
+import dev.hsbrysk.kuery.core.SqlBuilder
 import dev.hsbrysk.kuery.core.list
 import dev.hsbrysk.kuery.core.sequence
 import dev.hsbrysk.kuery.core.single
@@ -14,6 +15,9 @@ import org.junit.jupiter.api.Test
 import org.springframework.core.convert.converter.Converter
 import org.springframework.data.convert.ReadingConverter
 import org.springframework.jdbc.IncorrectResultSetColumnCountException
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class ValueClassFetchTest : ValueClassFetchContract() {
     override val database get() = h2
@@ -97,6 +101,36 @@ class ValueClassFetchTest : ValueClassFetchContract() {
             +"SELECT id FROM converter"
         }.single()
         assertThat(result).isEqualTo(StringId("typed:1"))
+    }
+
+    @Test
+    fun `concurrent queries map value class properties by their own column order`() {
+        // The jdbc row mapper is shared between threads and remembers the last column order it saw.
+        // given
+        val queries = listOf<SqlBuilder.() -> Unit>(
+            { +"SELECT 'a' AS name, 'b' AS note FROM system_range(1, 1000)" },
+            { +"SELECT 'b' AS note, 'a' AS name FROM system_range(1, 1000)" },
+        )
+        val threads = 4
+        val start = CyclicBarrier(threads)
+        val executor = Executors.newFixedThreadPool(threads)
+
+        // when
+        val results = try {
+            List(threads) { thread ->
+                executor.submit<Set<NamedNote>> {
+                    start.await()
+                    (1..50).flatMapTo(mutableSetOf()) {
+                        blockingClient.sql(queries[thread % queries.size]).list<NamedNote>()
+                    }
+                }
+            }.map { it.get(1, TimeUnit.MINUTES) }
+        } finally {
+            executor.shutdownNow()
+        }
+
+        // then
+        assertThat(results).isEqualTo(List(threads) { setOf(NamedNote(UserName("a"), "b")) })
     }
 
     @ReadingConverter
